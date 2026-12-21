@@ -2,24 +2,41 @@ import { Flame, Mic, MicOff, PhoneOff } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api } from './api.js'
 import Portrait from './Portrait.jsx'
+import { chosenRingtone, play } from './ringtones.js'
 
 // shortcut: no relay server, so calls fail between some strict networks, add a TURN server here when that matters
 const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }
 const RING_MS = 45_000
 
-// One call at a time. `session` holds the live connection, `call` is what the screen shows.
+// Names this tab to the server, so a call reaches the tab it was answered in.
+export const TAB = Math.random().toString(36).slice(2)
+
+// One call at a time, with one person or a whole room. Everyone in it is connected to everyone else.
+// `session` holds the live connections, `call` is what the screen shows.
 export function useFloo() {
   const session = useRef(null)
-  const [call, setCall] = useState(null) // { person, video, phase, local, remote }
+  const [call, setCall] = useState(null) // { chat, from, video, phase, local, others }
   const [note, setNote] = useState()
 
-  const signal = (s, type, extra) => api(`/calls/${s.person.id}`, { id: s.id, type, ...extra })
+  const send = (s, type, extra) => api(`/calls/${s.id}`, { type, tab: TAB, ...extra })
+
+  function paint(s) {
+    if (session.current !== s) return
+    const others = [...s.peers].map(([tab, { person, remote, connected, lost }]) => ({ tab, person, remote, connected, lost }))
+    const phase =
+      s.ringing ? 'ringing'
+      : others.some((other) => other.connected) ? 'connected'
+      : others.length || (s.incoming && !s.met) ? 'connecting'
+      : s.met ? 'alone'
+      : 'calling'
+    setCall({ chat: s.chat, from: s.from, video: s.video, phase, local: s.local, others })
+  }
 
   function finish(s, text) {
     if (session.current !== s) return
     session.current = null
     clearTimeout(s.timer)
-    s.pc?.close()
+    for (const { pc } of s.peers.values()) pc.close()
     s.local?.getTracks().forEach((track) => track.stop())
     setCall(null)
     setNote(text)
@@ -29,8 +46,8 @@ export function useFloo() {
     const s = session.current
     if (!s) return
     // A beacon still gets out while the page is closing.
-    const body = JSON.stringify({ id: s.id, type: s.incoming && !s.answered ? 'decline' : 'end' })
-    navigator.sendBeacon(`/api/calls/${s.person.id}`, new Blob([body], { type: 'application/json' }))
+    const body = JSON.stringify({ type: s.ringing ? 'decline' : 'leave', tab: TAB })
+    if (s.id) navigator.sendBeacon(`/api/calls/${s.id}`, new Blob([body], { type: 'application/json' }))
     finish(s)
   }
 
@@ -40,7 +57,7 @@ export function useFloo() {
       // No camera still leaves a voice.
       s.local = s.video ? await get(true).catch(() => get(false)) : await get(false)
     } catch {
-      if (session.current === s) signal(s, s.incoming ? 'decline' : 'end')
+      if (session.current === s && s.incoming) send(s, 'decline')
       finish(s, 'The Floo needs your microphone. Allow it in the browser, then call again.')
       return false
     }
@@ -48,92 +65,134 @@ export function useFloo() {
       s.local.getTracks().forEach((track) => track.stop())
       return false
     }
-    setCall((shown) => ({ ...shown, local: s.local }))
+    paint(s)
     return true
   }
 
-  function connect(s) {
-    s.pc = new RTCPeerConnection(ICE)
-    s.local.getTracks().forEach((track) => s.pc.addTrack(track, s.local))
-    s.pc.onicecandidate = ({ candidate }) => candidate && signal(s, 'candidate', { candidate })
-    s.pc.ontrack = ({ streams: [remote] }) => setCall((shown) => shown && { ...shown, remote })
-    s.pc.onconnectionstatechange = () => {
-      if (s.pc.connectionState === 'connected') setCall((shown) => shown && { ...shown, phase: 'connected' })
-      if (s.pc.connectionState === 'failed') {
-        signal(s, 'end')
-        finish(s, 'The fire went out. The connection was lost.')
+  function connect(s, tab, person) {
+    const pc = new RTCPeerConnection(ICE)
+    const peer = { pc, person, waiting: [] }
+    s.peers.set(tab, peer)
+    s.met = true
+    clearTimeout(s.timer)
+    s.local.getTracks().forEach((track) => pc.addTrack(track, s.local))
+    pc.onicecandidate = ({ candidate }) => candidate && send(s, 'signal', { to: tab, candidate })
+    pc.ontrack = ({ streams: [remote] }) => {
+      peer.remote = remote
+      paint(s)
+    }
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'connected') peer.connected = true
+      if (pc.connectionState === 'failed') {
+        if (s.chat.kind !== 'room') {
+          send(s, 'leave')
+          return finish(s, 'The fire went out. The connection was lost.')
+        }
+        peer.connected = false
+        peer.lost = true
       }
+      paint(s)
+    }
+    paint(s)
+    return pc
+  }
+
+  // The newcomer reaches out to everyone who is already in the call.
+  async function enter(s, people) {
+    for (const { tab, person } of people) {
+      const pc = connect(s, tab, person)
+      if (s.video && !s.local.getVideoTracks().length) pc.addTransceiver('video', { direction: 'recvonly' })
+      await pc.setLocalDescription()
+      send(s, 'signal', { to: tab, description: pc.localDescription })
     }
   }
 
-  async function describe(s, description) {
-    await s.pc.setRemoteDescription(description)
-    while (s.waiting.length) await s.pc.addIceCandidate(s.waiting.shift())
+  function sputter(s, err) {
+    if (session.current !== s) return // hung up halfway
+    console.error(err)
+    send(s, 'leave')
+    finish(s, 'The Floo sputtered. Try the call again.')
   }
 
-  async function start(person, video) {
+  async function start(chat, video) {
     if (session.current) return
-    const s = { id: crypto.randomUUID(), person, video, waiting: [] }
+    const s = { chat, video, peers: new Map() }
     session.current = s
     setNote()
-    setCall({ person, video, phase: 'calling' })
+    paint(s)
     if (!(await openMicrophone(s))) return
-    const { ok, data } = await signal(s, 'ring', { video })
+    const { ok, data } = await api('/calls', { [chat.kind === 'room' ? 'room' : 'person']: chat.id, video, tab: TAB })
     if (!ok) return finish(s, data.error)
-    if (session.current !== s) return signal(s, 'end') // hung up while the ring was on its way
-    s.timer = setTimeout(() => {
-      signal(s, 'end')
-      finish(s, `${person.name} didn’t answer.`)
-    }, RING_MS)
+    s.id = data.id
+    if (session.current !== s) return send(s, 'leave') // hung up while the ring was on its way
+    if (video && !data.video) {
+      // Someone had already started this one without cameras.
+      s.video = false
+      s.local.getVideoTracks().forEach((track) => { track.stop(); s.local.removeTrack(track) })
+    }
+    if (chat.kind !== 'room') {
+      s.timer = setTimeout(() => {
+        send(s, 'leave')
+        finish(s, `${chat.name} didn’t answer.`)
+      }, RING_MS)
+    }
+    await enter(s, data.people).catch((err) => sputter(s, err))
   }
 
   async function answer() {
     const s = session.current
-    if (!s || s.answered) return
-    s.answered = true
+    if (!s?.ringing) return
+    s.ringing = false
     clearTimeout(s.timer)
-    setCall((shown) => ({ ...shown, phase: 'connecting' }))
+    paint(s)
     if (!(await openMicrophone(s))) return
-    const { ok, data } = await signal(s, 'accept')
-    if (!ok) finish(s, data.error)
+    const { ok, data } = await send(s, 'join')
+    if (!ok) return finish(s, data.error)
+    if (session.current !== s) return send(s, 'leave')
+    await enter(s, data.people).catch((err) => sputter(s, err))
   }
 
-  async function onSignal(person, { id, type, video, description, candidate, mine }) {
+  async function onSignal(from, room, { id, type, tab, person, video, reason, description, candidate }) {
     let s = session.current
     if (type === 'ring') {
-      if (s) return signal({ id, person }, 'busy')
-      s = { id, person, video, waiting: [], incoming: true }
+      if (s) return room || send({ id }, 'busy')
+      s = { id, chat: room ?? from, from, video, peers: new Map(), incoming: true, ringing: true }
       session.current = s
-      s.timer = setTimeout(() => finish(s, `You missed a call from ${person.name}.`), RING_MS + 5000)
+      s.timer = setTimeout(() => finish(s, `You missed a call from ${from.name}.`), RING_MS + 5000)
       setNote()
-      return setCall({ person, video, phase: 'ringing' })
+      return paint(s)
     }
-    if (s?.id !== id) return
-    if (mine) return s.answered || finish(s) // answered or refused in another tab
+    if (!s || s.id !== id) return
+    if (type === 'handled') return s.ringing && tab !== TAB && finish(s) // answered or refused in another tab
+    if (type === 'end') {
+      return finish(s,
+        s.ringing ? `You missed a call from ${s.from.name}.`
+        : reason === 'decline' ? `${s.chat.name} can’t talk right now.`
+        : reason === 'busy' ? `${s.chat.name} is already in another call.`
+        : 'The call has ended.')
+    }
+    if (type === 'left') {
+      if (tab === TAB) return finish(s, 'You are no longer in this call.')
+      s.peers.get(tab)?.pc.close()
+      s.peers.delete(tab)
+      return paint(s)
+    }
     try {
-      if (type === 'accept') {
-        clearTimeout(s.timer)
-        setCall((shown) => ({ ...shown, phase: 'connecting' }))
-        connect(s)
-        await s.pc.setLocalDescription()
-        signal(s, 'offer', { description: s.pc.localDescription })
-      } else if (type === 'offer') {
-        connect(s)
-        await describe(s, description)
-        await s.pc.setLocalDescription()
-        signal(s, 'answer', { description: s.pc.localDescription })
-      } else if (type === 'answer') await describe(s, description)
-      else if (type === 'candidate') {
-        if (s.pc?.remoteDescription) await s.pc.addIceCandidate(candidate)
-        else s.waiting.push(candidate)
-      } else if (type === 'decline') finish(s, `${person.name} can’t talk right now.`)
-      else if (type === 'busy') finish(s, `${person.name} is already in another call.`)
-      else if (type === 'end') finish(s, s.answered || s.pc ? 'The call has ended.' : `You missed a call from ${person.name}.`)
+      if (type === 'joined') return void connect(s, tab, person)
+      const peer = s.peers.get(tab)
+      if (!peer) return
+      const { pc, waiting } = peer
+      if (description) {
+        await pc.setRemoteDescription(description)
+        while (waiting.length) await pc.addIceCandidate(waiting.shift())
+        if (description.type === 'offer') {
+          await pc.setLocalDescription()
+          send(s, 'signal', { to: tab, description: pc.localDescription })
+        }
+      } else if (pc.remoteDescription) await pc.addIceCandidate(candidate)
+      else waiting.push(candidate)
     } catch (err) {
-      if (session.current !== s) return // hung up halfway
-      console.error(err)
-      signal(s, 'end')
-      finish(s, 'The Floo sputtered. Try the call again.')
+      if (s.peers.has(tab)) sputter(s, err) // otherwise they left halfway
     }
   }
 
@@ -156,7 +215,7 @@ function Stream({ stream, ...props }) {
   return <video ref={video} autoPlay playsInline {...props} />
 }
 
-const PHASES = { calling: 'Calling through the Floo', connecting: 'Stepping into the fire', connected: 'Connected' }
+const PHASES = { calling: 'Calling through the Floo', connecting: 'Stepping into the fire', connected: 'Connected', alone: 'Everyone else has left' }
 
 export function FlooCall({ floo }) {
   const { call, note, answer, hangUp, clearNote } = floo
@@ -166,6 +225,11 @@ export function FlooCall({ floo }) {
     const timer = note && setTimeout(clearNote, 8000)
     return () => clearTimeout(timer)
   }, [note])
+
+  useEffect(() => {
+    if (call?.phase === 'ringing') return play(chosenRingtone())
+    if (call?.phase === 'calling') return play('waiting')
+  }, [call?.phase])
 
   if (!call) {
     return note ? (
@@ -181,15 +245,31 @@ export function FlooCall({ floo }) {
     setMuted(!muted)
   }
   const ringing = call.phase === 'ringing'
+  const inRoom = call.chat.kind === 'room'
+  const status =
+    ringing ? `${inRoom ? `${call.from.name} is calling the room` : 'is calling you'}${call.video ? ' with video' : ''}`
+    : inRoom && call.phase === 'connected' ? `${call.others.length + 1} people in the call`
+    : PHASES[call.phase]
   return (
-    <section className={call.video ? 'floo with-video' : 'floo'} aria-label={`Floo call with ${call.person.name}`}>
-      {call.remote && <Stream stream={call.remote} className={call.video ? 'theirs' : 'hidden'} />}
-      {call.video && call.local && <Stream stream={call.local} className="ours" muted />}
+    <section className={`floo${call.video ? ' with-video' : ''}${inRoom ? ' in-room' : ''}`} aria-label={`Floo call with ${call.chat.name}`}>
+      <div className="hearths">
+        {call.others.map(({ tab, person, remote, connected, lost }) => {
+          const seen = remote?.getVideoTracks().length > 0
+          return (
+            <figure key={tab}>
+              {remote && <Stream stream={remote} className={seen ? 'theirs' : 'hidden'} />}
+              {inRoom && !seen && <Portrait person={person} />}
+              {inRoom && <figcaption>{person.name}{lost ? ', connection lost' : connected ? '' : ', connecting'}</figcaption>}
+            </figure>
+          )
+        })}
+        {!ringing && call.local?.getVideoTracks().length > 0 && <Stream stream={call.local} className="ours" muted />}
+      </div>
       <div className="floo-who">
-        <Portrait person={call.person} />
+        <Portrait person={call.chat} />
         <div role="status">
-          <strong>{call.person.name}</strong>
-          <span>{ringing ? `is calling you${call.video ? ' with video' : ''}` : PHASES[call.phase]}</span>
+          <strong>{call.chat.name}</strong>
+          <span>{status}</span>
         </div>
       </div>
       <div className="floo-actions">

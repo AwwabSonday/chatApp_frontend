@@ -7,5 +7,6 @@ export const CRESTS = { gryffindor, slytherin, ravenclaw, hufflepuff }
 
 export default function Portrait({ person }) {
   if (person.crest) return <img className="portrait" src={CRESTS[person.crest].src} alt="" />
+  if (person.avatar) return <img className="portrait" src={`/api/avatars/${person.avatar}`} alt="" />
   return <span className={`portrait seal seal-${person.id % 4}`} aria-hidden="true">{[...person.name][0].toUpperCase()}</span>
 }
