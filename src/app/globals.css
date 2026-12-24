@@ -87,20 +87,26 @@ time { font-variant-numeric: tabular-nums lining-nums; }
 .wax-button:active { transform: scale(0.98); }
 .wax-button:disabled { opacity: 0.7; }
 .letter .wax-button { width: 100%; }
+a.wax-button { display: block; line-height: 32px; text-decoration: none; }
 .switch { margin-top: 20px; }
 .switch a { color: #751216; font-weight: 600; text-underline-offset: 3px; }
 
 /* Chat */
-.castle { height: 100dvh; display: grid; grid-template-columns: 216px 372px minmax(0, 1fr); }
+.castle { height: 100dvh; display: grid; grid-template-columns: 88px 340px minmax(0, 1fr); }
 
-.rail { display: flex; flex-direction: column; gap: 4px; padding: 24px 12px; overflow-y: auto; border-right: 1px solid var(--line); }
-.crest { width: 88px; margin: 0 auto 32px; }
+.rail { display: flex; flex-direction: column; gap: 4px; padding: 20px 6px; overflow-y: auto; border-right: 1px solid var(--line); }
+.crest { width: 56px; margin: 0 auto 24px; }
 .rail button {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 12px;
-  min-height: 48px;
-  padding: 0 12px;
+  justify-content: center;
+  gap: 4px;
+  min-height: 64px;
+  padding: 6px 0;
+  font-size: 14px;
+  line-height: 1.1;
+  text-align: center;
   color: var(--muted);
   border: 1px solid transparent;
   border-radius: 8px;
@@ -185,7 +191,7 @@ time { font-variant-numeric: tabular-nums lining-nums; }
 .conversation header .room-note { flex-basis: 100%; }
 .from { display: block; color: #751216; font-weight: 600; }
 .rail button { position: relative; }
-.dot { width: 9px; height: 9px; margin-left: auto; background: var(--gold); border-radius: 50%; }
+.dot { position: absolute; top: 8px; right: 18px; width: 9px; height: 9px; background: var(--gold); border-radius: 50%; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .back { display: none; }
 
@@ -273,14 +279,11 @@ ul + .shelf { margin-top: 24px; }
 .keeper { font-size: 16px; color: var(--muted); }
 
 /* The Pensieve: memories that fade after a day */
-.pensieve { padding-bottom: 12px; }
-.pensieve ul { display: flex; gap: 4px; padding: 4px 8px; overflow-x: auto; }
-.pensieve li button { display: grid; justify-items: center; gap: 8px; width: 84px; padding: 8px 4px; font-size: 15px; line-height: 1.2; text-align: center; border-radius: 8px; transition: background-color 160ms var(--ease); }
-.pensieve li button:hover { background: var(--raised); }
-.pensieve li button > :last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pensieve li .portrait { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--gold); }
+.pensieve-add { margin-bottom: 20px; }
+.pensieve .portrait { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--gold); }
 .pensieve .watched .portrait { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--muted); }
-.pensieve li .add { display: grid; place-items: center; color: var(--gold); border: 1px dashed var(--gold); box-shadow: none; }
+.pensieve .row { margin-bottom: 4px; }
+.pensieve-add .add { display: grid; place-items: center; color: var(--gold); border: 1px dashed var(--gold); box-shadow: none; }
 .basin { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); margin: auto; padding: 0; color: var(--text); background: var(--panel); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 12px 32px rgb(0 0 0 / 0.55); }
 .basin::backdrop { background: rgb(0 0 0 / 0.72); }
 .basin .account { margin: 0; padding: 20px; }
@@ -349,14 +352,6 @@ ul + .shelf { margin-top: 24px; }
 .owl-open strong { display: block; font: 500 25px/1.1 var(--blackletter); color: var(--text); }
 @keyframes arrive { from { opacity: 0; transform: translate(60px, -90px) rotate(9deg); } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-name: none !important; transition: none !important; } }
-
-@media (max-width: 1100px) {
-  .castle { grid-template-columns: 76px 320px minmax(0, 1fr); }
-  .rail { padding: 20px 6px; }
-  .crest { width: 52px; }
-  .rail button { flex-direction: column; justify-content: center; gap: 2px; min-height: 64px; padding: 4px 0; font-size: 14px; line-height: 1.1; text-align: center; }
-  .dot { position: absolute; top: 8px; right: 16px; }
-}
 
 @media (max-width: 760px) {
   .scene { padding: 16px; background-position: 66% 50%; }

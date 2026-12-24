@@ -1,7 +1,7 @@
 import { cookies } from 'next/headers'
 
 export async function getUser() {
-  const res = await fetch(`${process.env.API_URL ?? 'http://localhost:4000'}/api/me`, {
+  const res = await fetch(`${process.env.API_URL ?? 'http://localhost:5000'}/api/v1/me`, {
     headers: { cookie: (await cookies()).toString() },
     cache: 'no-store',
   })

@@ -47,7 +47,7 @@ export function useFloo() {
     if (!s) return
     // A beacon still gets out while the page is closing.
     const body = JSON.stringify({ type: s.ringing ? 'decline' : 'leave', tab: TAB })
-    if (s.id) navigator.sendBeacon(`/api/calls/${s.id}`, new Blob([body], { type: 'application/json' }))
+    if (s.id) navigator.sendBeacon(`/api/v1/calls/${s.id}`, new Blob([body], { type: 'application/json' }))
     finish(s)
   }
 

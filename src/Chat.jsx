@@ -1,6 +1,6 @@
 'use client'
 
-import { ArrowLeft, Ban, Bird, Check, CheckCheck, DoorOpen, Ellipsis, FileDown, Flame, LogOut, Mic, Paperclip, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, Reply, Search, Send, Settings, Square, SquarePen, User, Users, Video, X } from 'lucide-react'
+import { ArrowLeft, Ban, Bird, Check, CheckCheck, DoorOpen, Ellipsis, Hourglass, FileDown, Flame, LogOut, Mic, Paperclip, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, Reply, Search, Send, Settings, Square, SquarePen, User, Users, Video, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 import Account, { Profile } from './Account.jsx'
@@ -19,6 +19,7 @@ const MAX_HOWLER = 5 * 60 // seconds
 const VIEWS = {
   owls: { label: 'Owls', Icon: Bird },
   rooms: { label: 'Common rooms', Icon: DoorOpen },
+  pensieve: { label: 'Pensieve', Icon: Hourglass },
   floo: { label: 'Floo calls', Icon: Flame },
   profile: { label: 'Profile', Icon: User },
   settings: { label: 'Settings', Icon: Settings },
@@ -202,7 +203,7 @@ function Howler({ src, name }) {
 }
 
 function Parcel({ message }) {
-  const href = `/api/files/${message.fileId}`
+  const href = `/api/v1/files/${message.fileId}`
   if (message.fileType.startsWith('image/')) {
     return <a className="photo" href={href} target="_blank" rel="noreferrer"><img src={href} alt={message.fileName} /></a>
   }
@@ -559,7 +560,7 @@ export default function Chat({ user }) {
   useEffect(() => {
     let source, retry
     function connect() {
-      source = new EventSource(`/api/stream?tab=${TAB}`)
+      source = new EventSource(`/api/v1/stream?tab=${TAB}`)
       // Also runs after a reconnect, to fetch whatever was missed.
       source.onopen = () => {
         setOffline(false)
@@ -629,6 +630,7 @@ export default function Chat({ user }) {
           )}
         </div>
         {offline && <p className="quiet" role="status">The owls have lost their way. Trying to reach the castle again.</p>}
+        {view === 'pensieve' && <Pensieve user={user} memories={memories} when={when} />}
         {view === 'profile' && <Profile user={user} onLeave={floo.hangUp} />}
         {view === 'settings' && <Account user={user} blocked={blocked} onUnblock={(person) => setBlock(person, false)} />}
         {view === 'floo' && (
@@ -654,7 +656,6 @@ export default function Chat({ user }) {
         )}
         {(view === 'owls' || view === 'rooms') && (
           <>
-            {view === 'owls' && !writing && <Pensieve user={user} memories={memories} when={when} />}
             {(writing || chats?.length === 0) &&
               (view === 'rooms' ? <NewRoom onDone={show} /> : <PeopleSearch label="Who should the owl fly to?" onPick={show} />)}
             {chats?.length === 0 && (

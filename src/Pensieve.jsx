@@ -101,7 +101,7 @@ function Showing({ memory, siblings, stopped, muted, onMuted, onDone }) {
   const [ready, setReady] = useState(!memory.type)
   const [failed, setFailed] = useState(false)
   const [length, setLength] = useState(Math.max(5000, memory.text.length * 60)) // long enough to read
-  const src = `/api/memories/${memory.id}/media`
+  const src = `/api/v1/memories/${memory.id}/media`
   const now = siblings.indexOf(memory)
 
   useEffect(() => {
@@ -184,7 +184,7 @@ function Viewer({ memory, siblings, mine, when, onStep, onClose, onRemove, error
   )
 }
 
-// Memories (stories) at the top of the owls. `when` writes a time the way the rest of the page does.
+// Memories (stories), in a section of their own. `when` writes a time the way the rest of the page does.
 export default function Pensieve({ user, memories, when }) {
   const [adding, setAdding] = useState(false)
   const [watching, setWatching] = useState(null) // id of the memory on screen
@@ -223,23 +223,26 @@ export default function Pensieve({ user, memories, when }) {
   }
 
   return (
-    <section className="pensieve" aria-label="Pensieve">
-      <h2 className="shelf">Pensieve</h2>
-      <ul>
-        <li>
-          <button onClick={() => setAdding(true)}>
-            <span className="portrait add"><Plus size={24} strokeWidth={1.5} aria-hidden="true" /></span>
-            <span>Add yours</span>
-          </button>
-        </li>
+    <>
+      <button className="row pensieve-add" onClick={() => setAdding(true)}>
+        <span className="portrait add"><Plus size={24} strokeWidth={1.5} aria-hidden="true" /></span>
+        <span className="row-name">Add a memory</span>
+        <span className="row-last">Gone after 24 hours</span>
+      </button>
+      {people.length === 0 && <p className="quiet">Nobody has shared a memory yet. Memories from people who have written to you show up here.</p>}
+      {people.length > 0 && <h2 className="shelf">Recent memories</h2>}
+      <ul className="pensieve">
         {people.map((person) => {
           const theirs = of(person)
           const unseen = theirs.find(isNew)
+          const count = theirs.length === 1 ? '1 memory' : `${theirs.length} memories`
           return (
             <li key={person.id} className={unseen ? undefined : 'watched'}>
-              <button aria-label={`${person.id === user.id ? 'Watch your memories' : `Watch ${person.name}’s memories`}${unseen ? ', new' : ''}`} onClick={() => watch((unseen ?? theirs[0]).id)}>
+              <button className="row" aria-label={`${person.id === user.id ? 'Your memories' : `${person.name}’s memories`}, ${count}${unseen ? ', new' : ''}`} onClick={() => watch((unseen ?? theirs[0]).id)}>
                 <Portrait person={person} />
-                <span>{person.id === user.id ? 'You' : person.name.split(' ')[0]}</span>
+                <span className="row-name">{person.id === user.id ? 'You' : person.name}</span>
+                <time>{when(theirs.at(-1).sentAt)}</time>
+                <span className="row-last">{count}{unseen && ', new'}</span>
               </button>
             </li>
           )
@@ -247,6 +250,6 @@ export default function Pensieve({ user, memories, when }) {
       </ul>
       {adding && <NewMemory onClose={() => setAdding(false)} />}
       {memory && <Viewer memory={memory} siblings={of(memory.person)} mine={memory.person.id === user.id} when={when} onStep={step} onClose={() => setWatching(null)} onRemove={remove} error={error} />}
-    </section>
+    </>
   )
 }

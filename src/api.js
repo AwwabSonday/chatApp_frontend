@@ -1,7 +1,7 @@
 // Resolves to { ok, status, data }. Never rejects: a dead network reads as status 0.
 export async function api(path, body, method = body ? 'POST' : 'GET') {
   try {
-    const res = await fetch(`/api${path}`, {
+    const res = await fetch(`/api/v1${path}`, {
       method,
       headers: body && { 'Content-Type': 'application/json' },
       body: body && JSON.stringify(body),

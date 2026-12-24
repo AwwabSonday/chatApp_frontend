@@ -81,11 +81,10 @@ export function Profile({ user, onLeave }) {
         <input name="name" defaultValue={user.name} maxLength={40} autoComplete="name" aria-label="Name" />
       </AccountForm>
       <AccountForm title="Your whereabouts" path="/account/status" action="Save whereabouts" done="The Marauder’s Map is up to date." onSaved={() => router.refresh()}>
-        <p>Shown to people you exchange owls or share a room with.</p>
-        <select name="status" defaultValue={user.status ?? ''} aria-label="Where you are">
-          <option value="">Not on the map</option>
-          {PLACES.map((place) => <option key={place}>{place}</option>)}
-        </select>
+        <label htmlFor="status">Where are you, or what are you up to?</label>
+        <input id="status" name="status" list="places" defaultValue={user.status ?? ''} maxLength={60} autoComplete="off" placeholder="In Diagon Alley" />
+        <p className="quiet">Shown to people you exchange owls with or share a room with. Leave it empty to stay off the map.</p>
+        <datalist id="places">{PLACES.map((place) => <option key={place} value={place} />)}</datalist>
       </AccountForm>
       <div className="account">
         <button className="wax-button" onClick={logout}>Leave the castle (log out)</button>
